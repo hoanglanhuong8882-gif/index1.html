@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FocusFlight</title>
+  <script src="https://tailwindcss.com"></script>
+  <link href="https://unpkg.com" rel="stylesheet" />
+  <script src="https://unpkg.com"></script>
+  <style>
+    body {
+      margin: 0;
+      background: #090d16;
+      color: #fff;
+      overflow: hidden;
+      user-select: none;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 99px; }
+  </style>
+</head>
+<body>
+  <div id="map" class="fixed inset-0 w-full h-full"></div>
+
+  <!-- Thanh HUD trên cùng -->
+  <div class="fixed top-5 left-6 right-6 flex justify-between items-center z-10 pointer-events-none">
+    <div class="pointer-events-auto backdrop-blur-xl bg-slate-900/70 border border-white/15 px-4 py-2 rounded-2xl flex items-center gap-2.5 shadow-lg">
+      <span class="text-sky-400 text-lg">✈</span>
+      <span class="font-bold tracking-wide">FocusFlight</span>
+      <span id="airport-count" class="text-xs text-slate-400">(Đang tải 29.000+ sân bay...)</span>
+    </div>
+
+    <div class="pointer-events-auto flex items-center gap-2.5">
+      <div class="backdrop-blur-xl bg-slate-900/70 border border-white/15 px-4 py-2 rounded-2xl flex items-center gap-2 shadow-lg">
+        <span class="text-amber-400">★</span>
+        <span id="total-km" class="text-sm font-medium">0 km tích lũy</span>
+      </div>
+      <button onclick="toggleLog(true)" class="backdrop-blur-xl bg-slate-900/70 hover:bg-slate-800 border border-white/15 px-3.5 py-2 rounded-2xl text-sm shadow-lg transition">
+        Nhật ký
+      </button>
+    </div>
+  </div>
+
+  <!-- GIAI ĐOẠN 1: THIẾT LẬP CHUYẾN BAY -->
+  <div id="stage-setup" class="fixed bottom-8 left-1/2 -translate-x-1/2 w-[450px] max-w-[92vw] backdrop-blur-2xl bg-slate-900/85 border border-white/15 rounded-3xl p-6 shadow-2xl z-10">
+    <div class="flex items-center justify-between gap-2 mb-3">
+      <button onclick="openSearch('FROM')" class="flex-1 text-left bg-white/5 hover:bg-white/10 border border-white/10 rounded-2xl p-3 transition">
+        <p class="text-[10px] text-slate-400 uppercase">Khởi hành</p>
+        <p id="from-code" class="text-2xl font-black text-white">VII</p>
+        <p id="from-city" class="text-xs text-slate-300 truncate">Vinh</p>
+      </button>
+
+      <button onclick="pickRandomRoute()" class="p-3 rounded-2xl bg-white/10 hover:bg-sky-500/25 border border-white/10 text-sky-400 font-bold transition" title="Chuyến bay ngẫu nhiên">
+        ⇄
+      </button>
+
+      <button onclick="openSearch('TO')" class="flex-1 text-right bg-white/5 hover:bg-white/10 border border-white/10 rounded-2xl p-3 transition">
+        <p class="text-[10px] text-slate-400 uppercase">Điểm đến</p>
+        <p id="to-code" class="text-2xl font-black text-white">NRT</p>
+        <p id="to-city" class="text-xs text-slate-300 truncate">Tokyo</p>
+      </button>
+    </div>
+
+    <div id="route-distance" class="text-center text-xs text-sky-300 mb-4 font-medium">
+      Quãng đường bay thực tế: 3,760 km
+    </div>
+
+    <!-- Hạng ghế -->
+    <div class="mb-4">
+      <p class="text-[11px] text-slate-400 uppercase mb-1.5">Hạng ghế tập trung</p>
+      <div class="grid grid-cols-3 gap-2" id="seat-buttons">
+        <button onclick="selectSeat('Học tập', '12A', this)" class="seat-btn py-2 px-2 rounded-xl text-xs font-medium border bg-sky-500/25 border-sky-400 text-white">Học tập (12A)</button>
+        <button onclick="selectSeat('Làm việc', '02F', this)" class="seat-btn py-2 px-2 rounded-xl text-xs font-medium border bg-white/5 border-white/10 text-slate-300">Làm việc (02F)</button>
+        <button onclick="selectSeat('Đọc sách', '18K', this)" class="seat-btn py-2 px-2 rounded-xl text-xs font-medium border bg-white/5 border-white/10 text-slate-300">Đọc sách (18K)</button>
+      </div>
+    </div>
+
+    <!-- Thời gian -->
+    <div class="mb-5">
+      <div class="flex justify-between text-xs text-slate-300 mb-1.5">
+        <span>Thời gian bay</span>
+        <span id="minutes-label" class="font-bold text-sky-400">25 phút</span>
+      </div>
+      <input id="minutes-slider" type="range" min="5" max="180" step="5" value="25" oninput="updateMinutes(this.value)" class="w-full accent-sky-400 cursor-pointer" />
+    </div>
+
+    <button onclick="goToBoarding()" class="w-full py-3.5 rounded-2xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold transition shadow-lg shadow-sky-500/25">
+      In vé Boarding Pass
+    </button>
+  </div>
+
+  <!-- GIAI ĐOẠN 2: XÉ VÉ BOARDING PASS -->
+  <div id="stage-boarding" class="hidden fixed inset-0 bg-black/60 backdrop-blur-md flex items-center justify-center z-20">
+    <div class="w-[380px] bg-white text-slate-900 rounded-3xl overflow-hidden shadow-2xl">
+      <div class="bg-sky-600 text-white p-5 flex justify-between items-center">
+        <div>
+          <p class="text-[11px] uppercase tracking-widest opacity-80">FocusFlight Boarding Pass</p>
+          <h2 id="bp-route" class="text-2xl font-black tracking-wider mt-0.5">VII → NRT</h2>
+        </div>
+        <span class="text-3xl">✈</span>
+      </div>
+
+      <div class="p-5 space-y-3 border-b-2 border-dashed border-slate-300 text-sm">
+        <div class="flex justify-between"><span class="text-slate-500">Hành trình</span><span id="bp-cities" class="font-semibold">Vinh - Tokyo</span></div>
+        <div class="flex justify-between"><span class="text-slate-500">Quãng đường</span><span id="bp-dist" class="font-semibold">3,760 km</span></div>
+        <div class="flex justify-between"><span class="text-slate-500">Ghế / Mục tiêu</span><span id="bp-seat" class="font-semibold">12A • Học tập</span></div>
+        <div class="flex justify-between"><span class="text-slate-500">Thời gian bay</span><span id="bp-time" class="font-semibold">25 phút</span></div>
+      </div>
+
+      <div class="p-4 bg-slate-100">
+        <div id="tear-track" class="relative bg-slate-200 rounded-2xl h-12 overflow-hidden flex items-center px-3">
+          <div id="tear-knob" class="absolute left-1 top-1 bottom-1 w-52 bg-slate-900 text-white rounded-xl flex items-center justify-between px-3.5 cursor-grab active:cursor-grabbing shadow-md">
+            <span class="text-xs font-bold tracking-wider">KÉO SANG PHẢI XÉ VÉ ➔</span>
+          </div>
+        </div>
+        <button onclick="setStage('SETUP')" class="w-full text-center text-xs text-slate-500 hover:text-slate-800 mt-3">Quay lại chỉnh sửa</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- GIAI ĐOẠN 3: ĐANG BAY -->
+  <div id="stage-flying" class="hidden">
+    <div class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none z-10">
+      <div class="w-14 h-14 rounded-full bg-sky-500/20 border border-sky-400/50 backdrop-blur-sm flex items-center justify-center">
+        <span id="plane-icon" class="text-2xl text-sky-300 inline-block transition-transform duration-500">✈</span>
+      </div>
+    </div>
+
+    <div class="fixed bottom-8 left-1/2 -translate-x-1/2 backdrop-blur-2xl bg-slate-900/85 border border-white/15 px-7 py-4 rounded-3xl flex items-center gap-6 shadow-2xl z-10">
+      <div>
+        <p id="hud-info" class="text-xs text-slate-400">VII → NRT • Ghế 12A</p>
+        <p id="hud-timer" class="text-3xl font-mono font-bold text-white tracking-wider">25:00</p>
+      </div>
+
+      <button id="sound-btn" onclick="toggleSound()" class="px-3.5 py-2.5 rounded-2xl bg-white/10 hover:bg-white/20 text-sky-400 text-xs font-semibold transition">
+        Âm thanh: BẬT
+      </button>
+
+      <button onclick="cancelFlight()" class="px-4 py-2.5 rounded-2xl bg-rose-500/20 text-rose-300 border border-rose-500/30 text-xs font-semibold hover:bg-rose-500/30">
+        Hủy chuyến
+      </button>
+    </div>
+  </div>
+
+  <!-- GIAI ĐOẠN 4: HẠ CÁNH -->
+  <div id="stage-landed" class="hidden fixed inset-0 bg-black/65 backdrop-blur-md flex items-center justify-center z-20">
+    <div class="w-[370px] backdrop-blur-2xl bg-slate-900/95 border border-white/15 rounded-3xl p-6 text-center shadow-2xl">
+      <div class="text-4xl text-amber-400 mb-2">★</div>
+      <h2 id="landed-title" class="text-xl font-bold">Đã hạ cánh tại Tokyo!</h2>
+      <p id="landed-desc" class="text-sm text-slate-300 mt-1.5"></p>
+      <button onclick="setStage('SETUP')" class="mt-5 w-full py-3 rounded-2xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold transition">
+        Đặt chuyến bay mới
+      </button>
+    </div>
+  </div>
+
+  <!-- POPUP TÌM KIẾM SÂN BAY -->
+  <div id="search-modal" class="hidden fixed inset-0 bg-black/65 backdrop-blur-md flex items-center justify-center z-30">
+    <div class="w-[430px] max-w-[92vw] max-h-[75vh] bg-slate-900 border border-white/15 rounded-3xl p-5 flex flex-col shadow-2xl">
+      <div class="flex items-center gap-2 bg-white/10 rounded-2xl px-3.5 py-2.5 mb-3">
+        <input id="search-input" oninput="renderSearchList(this.value)" placeholder="Tìm thành phố, sân bay hoặc mã (VD: Vinh, HAN, Tokyo)..." class="bg-transparent text-sm text-white outline-none w-full" />
+        <button onclick="closeSearch()" class="text-slate-400 hover:text-white font-bold px-2">✕</button>
+      </div>
+      <div id="search-results" class="overflow-y-auto space-y-1.5 pr-1"></div>
+    </div>
+  </div>
+
+  <!-- POPUP NHẬT KÝ BAY -->
+  <div id="log-modal" class="hidden fixed inset-0 bg-black/65 backdrop-blur-md flex items-center justify-center z-30">
+    <div class="w-[430px] max-w-[92vw] max-h-[75vh] bg-slate-900 border border-white/15 rounded-3xl p-5 flex flex-col shadow-2xl">
+      <div class="flex justify-between items-center mb-4">
+        <h3 id="log-title" class="font-bold text-base">Nhật ký chuyến bay</h3>
+        <button onclick="toggleLog(false)" class="text-slate-400 hover:text-white font-bold px-2">✕</button>
+      </div>
+      <div id="log-list" class="overflow-y-auto space-y-2 pr-1"></div>
+    </div>
+  </div>
+
+  <script>
+    let ALL_AIRPORTS = [
+      { code: 'VII', icao: 'VVVH', name: 'Vinh International Airport', city: 'Vinh', country: 'VN', coords: [105.6708, 18.7375] },
+      { code: 'HAN', icao: 'VVNB', name: 'Noi Bai International Airport', city: 'Hanoi', country: 'VN', coords: [105.8048, 21.2187] },
+      { code: 'SGN', icao: 'VVTS', name: 'Tan Son Nhat International Airport', city: 'Ho Chi Minh City', country: 'VN', coords: [106.6520, 10.8185] },
+      { code: 'DAD', icao: 'VVDN', name: 'Da Nang International Airport', city: 'Da Nang', country: 'VN', coords: [108.1990, 16.0439] },
+      { code: 'PQC', icao: 'VVPQ', name: 'Phu Quoc International Airport', city: 'Phu Quoc', country: 'VN', coords: [103.9931, 10.1698] },
+      { code: 'NRT', icao: 'RJAA', name: 'Narita International Airport', city: 'Tokyo', country: 'JP', coords: [140.3929, 35.7720] },
+      { code: 'ICN', icao: 'RKSI', name: 'Incheon International Airport', city: 'Seoul', country: 'KR', coords: [126.4407, 37.4602] },
+      { code: 'SIN', icao: 'WSSS', name: 'Singapore Changi Airport', city: 'Singapore', country: 'SG', coords: [103.9915, 1.3644] },
+      { code: 'CDG', icao: 'LFPG', name: 'Charles de Gaulle Airport', city: 'Paris', country: 'FR', coords: [2.5479, 49.0097] },
+      { code: 'LHR', icao: 'EGLL', name: 'London Heathrow Airport', city: 'London', country: 'GB', coords: [-0.4543, 51.4700] },
+      { code: 'JFK', icao: 'KJFK', name: 'John F Kennedy International Airport', city: 'New York', country: 'US', coords: [-73.7781, 40.6413] },
+      { code: 'SYD', icao: 'YSSY', name: 'Sydney Kingsford Smith Airport', city: 'Sydney', country: 'AU', coords: [151.1772, -33.9399] }
+    ];
+
+    let fromAirport = ALL_AIRPORTS[0];
+    let toAirport = ALL_AIRPORTS[5];
+    let minutes = 25;
+    let seat = { label: 'Học tập', code: '12A' };
+    let searchTarget = 'FROM';
+    let timerInterval = null;
+    let secondsLeft = 25 * 60;
+    let soundOn = true;
+    let audioCtx = null;
+    let logs = JSON.parse(localStorage.getItem('ff_logs') || '[]');
+
+    async function loadGlobalAirports() {
+      try {
+        const res = await fetch('https://jsdelivr.net');
+        const data = await res.json();
+        const list = Array.isArray(data) ? data : Object.values(data);
+        const parsed = list
+          .filter(a => a && a.type !== 'closed' && !isNaN(a.longitude_deg ?? a.lon) && !isNaN(a.latitude_deg ?? a.lat) && (a.iata_code || a.iata || a.ident || a.icao))
+          .map(a => {
+            const iata = (a.iata_code || a.iata || '').trim().toUpperCase();
+            const icao = (a.ident || a.icao || '').trim().toUpperCase();
+            return {
+              code: iata || icao,
+              icao: icao,
+              name: a.name || iata || icao,
+              city: a.municipality || a.city || a.name || '',
+              country: a.iso_country || a.country || '',
+              coords: [Number(a.longitude_deg ?? a.lon), Number(a.latitude_deg ?? a.lat)]
+            };
+          })
+          .sort((a, b) => (b.code.length === 3 ? 1 : 0) - (a.code.length === 3 ? 1 : 0));
+
+        if (parsed.length > 1000) {
+          ALL_AIRPORTS = parsed;
+          document.getElementById('airport-count').textContent = `(${ALL_AIRPORTS.length.toLocaleString()} sân bay)`;
+        }
+      } catch (e) {
+        document.getElementById('airport-count').textContent = `(${ALL_AIRPORTS.length} sân bay offline)`;
+      }
+    }
+
+    function getDistanceKm(a, b) {
+      const R = 6371;
+      const dLat = (b.coords[1] - a.coords[1]) * Math.PI / 180;
+      const dLon = (b.coords[0] - a.coords[0]) * Math.PI / 180;
+      const lat1 = a.coords[1] * Math.PI / 180;
+      const lat2 = b.coords[1] * Math.PI / 180;
+      const h = Math.sin(dLat/2)**2 + Math.cos(lat1)*Math.cos(lat2)*Math.sin(dLon/2)**2;
+      return Math.round(2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h)));
+    }
+
+    function createCurvedRoute(start, end, steps = 100) {
+      const toRad = d => d * Math.PI / 180;
+      const toDeg = r => r * 180 / Math.PI;
+      const lon1 = toRad(start[0]), lat1 = toRad(start[1]);
+      const lon2 = toRad(end[0]), lat2 = toRad(end[1]);
+      const d = 2 * Math.asin(Math.sqrt(Math.sin((lat1 - lat2)/2)**2 + Math.cos(lat1)*Math.cos(lat2)*Math.sin((lon1 - lon2)/2)**2));
+      if (d === 0) return [start, end];
+      const pts = [];
+      for (let i = 0; i <= steps; i++) {
+        const f = i / steps;
+        const A = Math.sin((1 - f) * d) / Math.sin(d);
+        const B = Math.sin(f * d) / Math.sin(d);
+        const x = A * Math.cos(lat1) * Math.cos(lon1) + B * Math.cos(lat2) * Math.cos(lon2);
+        const y = A * Math.cos(lat1) * Math.sin(lon1) + B * Math.cos(lat2) * Math.sin(lon2);
+        const z = A * Math.sin(lat1) + B * Math.sin(lat2);
+        pts.push([toDeg(Math.atan2(y, x)), toDeg(Math.atan2(z, Math.sqrt(x*x + y*y)))]);
+      }
+      return pts;
+    }
+
+    function getBearing(start, end) {
+      const toRad = d => d * Math.PI / 180, toDeg = r => r * 180 / Math.PI;
+      const lon1 = toRad(start[0]), lat1 = toRad(start[1]), lon2 = toRad(end[0]), lat2 = toRad(end[1]);
+      const y = Math.sin(lon2 - lon1) * Math.cos(lat2);
+      const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(lon2 - lon1);
+      return (toDeg(Math.atan2(y, x)) + 360) % 360;
+    }
+
+    const map = new maplibregl.Map({
+      container: 'map',
+      style: 'https://cartocdn.com',
+      center: fromAirport.coords,
+      zoom: 3.5,
+      pitch: 48
+    });
+
+    map.on('load', () => {
+      map.addSource('route', {
+        type: 'geojson',
+        data: { type: 'Feature', geometry: { type: 'LineString', coordinates: createCurvedRoute(fromAirport.coords, toAirport.coords) } }
+      });
+      map.addLayer({
+        id: 'route-line',
+        type: 'line',
+        source: 'route',
+        paint: { 'line-color': '#38bdf8', 'line-width': 3, 'line-dasharray': [2, 2] }
+      });
+    });
+
+    function refreshRouteUI() {
+      document.getElementById('from-code').textContent = fromAirport.code;
+      document.getElementById('from-city').textContent = fromAirport.city;
+      document.getElementById('to-code').textContent = toAirport.code;
+      document.getElementById('to-city').textContent = toAirport.city;
+      const dist = getDistanceKm(fromAirport, toAirport);
+      document.getElementById('route-distance').textContent = `Quãng đường bay thực tế: ${dist.toLocaleString()} km`;
+
+      const pts = createCurvedRoute(fromAirport.coords, toAirport.coords);
+      if (map.getSource('route')) {
+        map.getSource('route').setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: pts } });
+      }
+      map.flyTo({ center: fromAirport.coords, zoom: 3.8, pitch: 50 });
+    }
+
+    function updateKmHeader() {
+      const total = logs.reduce((s, x) => s + x.km, 0);
+      document.getElementById('total-km').textContent = `${total.toLocaleString()} km tích lũy`;
+    }
+
+    function selectSeat(label, code, btn) {
+      seat = { label, code };
+      document.querySelectorAll('.seat-btn').forEach(b => {
+        b.className = 'seat-btn py-2 px-2 rounded-xl text-xs font-medium border bg-white/5 border-white/10 text-slate-300';
+      });
+      btn.className = 'seat-btn py-2 px-2 rounded-xl text-xs font-medium border bg-sky-500/25 border-sky-400 text-white';
+    }
+
+    function updateMinutes(val) {
+      minutes = Number(val);
+      document.getElementById('minutes-label').textContent = `${minutes} phút`;
+    }
+
+    function pickRandomRoute() {
+      const pool = ALL_AIRPORTS.filter(a => a.code !== fromAirport.code && a.code.length === 3);
+      toAirport = pool[Math.floor(Math.random() * pool.length)];
+      refreshRouteUI();
+    }
+
+    function openSearch(target) {
+      searchTarget = target;
+      document.getElementById('search-modal').classList.remove('hidden');
+      const input = document.getElementById('search-input');
+      input.value = '';
+      input.focus();
+      renderSearchList('');
+    }
+    function closeSearch() { document.getElementById('search-modal').classList.add('hidden'); }
+
+    function renderSearchList(q) {
+      const kw = q.trim().toLowerCase();
+      let list = [];
+      if (!kw) {
+        list = ALL_AIRPORTS.slice(0, 20);
+      } else {
+        const exact = ALL_AIRPORTS.filter(a => a.code.toLowerCase() === kw || a.icao.toLowerCase() === kw);
+        const partial = ALL_AIRPORTS.filter(a =>
+          a.code.toLowerCase() !== kw && (a.code.toLowerCase().includes(kw) || a.city.toLowerCase().includes(kw) || a.name.toLowerCase().includes(kw))
+        );
+        list = [...exact, ...partial].slice(0, 45);
+      }
+
+      const container = document.getElementById('search-results');
+      container.innerHTML = list.map((a, idx) => `
+        <button onclick="chooseAirport(${idx})" class="w-full flex items-center justify-between p-3 rounded-2xl hover:bg-white/10 text-left transition">
+          <div>
+            <p class="text-sm font-semibold text-white">${a.city} <span class="text-xs text-slate-400">(${a.country})</span></p>
+            <p class="text-xs text-slate-400 truncate max-w-[270px]">${a.name}</p>
+          </div>
+          <span class="text-sm font-mono font-bold text-sky-400 bg-sky-500/15 px-2.5 py-1 rounded-lg">${a.code}</span>
+        </button>
+      `).join('');
+      window._currentSearchList = list;
+    }
+
+    function chooseAirport(idx) {
+      const chosen = window._currentSearchList[idx];
+      if (searchTarget === 'FROM') fromAirport = chosen;
+      else toAirport = chosen;
+      refreshRouteUI();
+      closeSearch();
+    }
+
+    function setStage(s) {
+      ['stage-setup', 'stage-boarding', 'stage-flying', 'stage-landed'].forEach(id => document.getElementById(id).classList.add('hidden'));
+      document.getElementById(`stage-${s.toLowerCase()}`).classList.remove('hidden');
+    }
+
+    function goToBoarding() {
+      const dist = getDistanceKm(fromAirport, toAirport);
+      document.getElementById('bp-route').textContent = `${fromAirport.code} → ${toAirport.code}`;
+      document.getElementById('bp-cities').textContent = `${fromAirport.city} - ${toAirport.city}`;
+      document.getElementById('bp-dist').textContent = `${dist.toLocaleString()} km`;
+      document.getElementById('bp-seat').textContent = `${seat.code} • ${seat.label}`;
+      document.getElementById('bp-time').textContent = `${minutes} phút`;
+      knob.style.left = '4px';
+      setStage('BOARDING');
+    }
+
+    const knob = document.getElementById('tear-knob');
+    let dragging = false, startX = 0;
+    knob.addEventListener('pointerdown', e => { dragging = true; startX = e.clientX; });
+    window.addEventListener('pointermove', e => {
+      if (!dragging) return;
+      const dx = Math.max(0, Math.min(140, e.clientX - startX));
+      knob.style.left = `${4 + dx}px`;
+      if (dx >= 125) {
+        dragging = false;
+        startFlight();
+      }
+    });
+    window.addEventListener('pointerup', () => {
+      if (dragging) { dragging = false; knob.style.left = '4px'; }
+    });
+
+    function startSound() {
+      if (!soundOn) return;
+      stopSound();
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const bufferSize = 2 * audioCtx.sampleRate;
+      const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+      const out = buffer.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < bufferSize; i++) {
+        const w = Math.random() * 2 - 1;
+        out[i] = (last + 0.02 * w) / 1.02;
+        last = out[i];
+        out[i] *= 0.16;
+      }
+      const src = audioCtx.createBufferSource();
+      src.buffer = buffer;
+      src.loop = true;
+      src.connect(audioCtx.destination);
+      src.start(0);
+    }
+    function stopSound() { if (audioCtx) { audioCtx.close(); audioCtx = null; } }
+    function toggleSound() {
+      soundOn = !soundOn;
+      document.getElementById('sound-btn').textContent = `Âm thanh: ${soundOn ? 'BẬT' : 'TẮT'}`;
+      if (soundOn) startSound(); else stopSound();
+    }
+
+    function startFlight() {
+      setStage('FLYING');
+      secondsLeft = minutes * 60;
+      const totalSec = secondsLeft;
+      const pts = createCurvedRoute(fromAirport.coords, toAirport.coords, 120);
+      document.getElementById('hud-info').textContent = `${fromAirport.code} → ${toAirport.code} • Ghế ${seat.code}`;
+      startSound();
+
+      timerInterval = setInterval(() => {
+        secondsLeft--;
+        const m = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
+        const s = String(secondsLeft % 60).padStart(2, '0');
+        document.getElementById('hud-timer').textContent = `${m}:${s}`;
+
+        const progress = 1 - secondsLeft / totalSec;
+        const idx = Math.min(pts.length - 2, Math.floor(progress * (pts.length - 1)));
+        const heading = getBearing(pts[idx], pts[idx + 1]);
+        document.getElementById('plane-icon').style.transform = `rotate(${heading - 90}deg)`;
+        map.easeTo({ center: pts[idx], zoom: 4.5, pitch: 55, duration: 950 });
+
+        if (secondsLeft <= 0) {
+          clearInterval(timerInterval);
+          stopSound();
+          const km = getDistanceKm(fromAirport, toAirport);
+          logs.unshift({ from: fromAirport.code, to: toAirport.code, minutes, km, seat: seat.label, date: new Date().toLocaleDateString('vi-VN') });
+          localStorage.setItem('ff_logs', JSON.stringify(logs));
+          updateKmHeader();
+          document.getElementById('landed-title').textContent = `Đã hạ cánh tại ${toAirport.city}!`;
+          document.getElementById('landed-desc').textContent = `Hoàn thành ${minutes} phút tập trung • Cộng +${km.toLocaleString()} km.`;
+          setStage('LANDED');
+        }
+      }, 1000);
+    }
+
+    function cancelFlight() {
+      clearInterval(timerInterval);
+      stopSound();
+      setStage('SETUP');
+    }
+
+    function toggleLog(show) {
+      const modal = document.getElementById('log-modal');
+      if (!show) return modal.classList.add('hidden');
+      modal.classList.remove('hidden');
+      document.getElementById('log-title').textContent = `Nhật ký chuyến bay (${logs.length})`;
+      document.getElementById('log-list').innerHTML = logs.length === 0
+        ? '<p class="text-sm text-slate-400 text-center py-8">Chưa có chuyến bay nào.</p>'
+        : logs.map(x => `
+          <div class="p-3 rounded-2xl bg-white/5 border border-white/10 flex justify-between items-center text-sm">
+            <div>
+              <p class="font-bold">${x.from} → ${x.to} <span class="text-xs font-normal text-sky-400">(${x.seat})</span></p>
+              <p class="text-xs text-slate-400">${x.date}</p>
+            </div>
+            <div class="text-right">
+              <p class="font-semibold">${x.minutes} phút</p>
+              <p class="text-xs text-slate-400">${x.km.toLocaleString()} km</p>
+            </div>
+          </div>
+        `).join('');
+    }
+
+    updateKmHeader();
+    loadGlobalAirports();
+  </script>
+</body>
+</html>
